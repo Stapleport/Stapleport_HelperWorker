@@ -1,9 +1,3 @@
-// ImputePay helper 本地全链路 E2E：机器双签 → POST /intents → helper 验签+盈利预检 →
-// 代提交 execute() 落链 → 链上对账（余额/事件/nonce/合约残留）。
-// 前置：8545 链活（automining）、wrangler dev @8790（.dev.vars 配 helper 钥匙）、
-//       mock DEX 池子（token/WBNB）有流动性、payer 有足够 MockPermitToken。
-// 用法：HELPER_TOKEN=<与 worker 一致> node scripts/e2e-local.mjs   （退出码 0=全对账通过）
-// 签名口径走 @stapleport/pay-kit 正典（buildIntent/signPermit/signIntent/submitToHelper）。
 import { createPublicClient, http, decodeEventLog, formatEther } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import {
@@ -16,8 +10,6 @@ import {
   PAYMENT_EXECUTED,
 } from '@stapleport/pay-kit';
 
-// ── 8545 族起跑闸（口径=e2e-optimization-notes.md §6：同节点并发 e2e 会互踩账户/state）──
-// 拒跑(exit 3)：他 8545 族 e2e 在跑 / 8545 e2e 锁被占 / 本脚本 mtime 不稳（疑编辑中）。
 (() => {
   const fs = process.getBuiltinModule("fs"), path = process.getBuiltinModule("path"), os = process.getBuiltinModule("os");
   const SELF = path.resolve(new URL(import.meta.url).pathname);
@@ -48,8 +40,6 @@ import {
 
 const RPC = 'http://127.0.0.1:8545';
 const HELPER_URL = 'http://127.0.0.1:8790';
-// L-N3 起 HelperWorker 所有 POST 必带 Authorization: Bearer（未配 HELPER_TOKEN 时 503、缺/错 401）。
-// token 从 env 读，禁写死；本地联调导出与 wrangler dev 相同的 token（见 templates/.dev.vars.example）。
 const HELPER_TOKEN = process.env.HELPER_TOKEN;
 if (!HELPER_TOKEN) {
   console.error('[auth] 缺 HELPER_TOKEN：HelperWorker 自 L-N3 起 POST 必带 Bearer。');
@@ -58,12 +48,12 @@ if (!HELPER_TOKEN) {
 }
 const CHAIN_ID = 31337n;
 const IMPUTEPAY = '0xd10b0d5Aa46554AF855803679F02186566665433';
-const TOKEN = '0x8a3C06bb0fC7959BB2048b8eCCad20b3DC6c50d3'; // MockPermitToken (MockUSDC, 6dp)
+const TOKEN = '0x8a3C06bb0fC7959BB2048b8eCCad20b3DC6c50d3';
 const MNEMONIC = 'test test test test test test test test test test test junk';
-const HELPER_ADDR = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'; // #2（worker .dev.vars）
+const HELPER_ADDR = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
-const PAYEE_AMOUNT = 100_000000n; // 收款方应收 100（6dp）
-const HELPER_REWARD = 20_000000n; // helper 酬劳上限 20（6dp）
+const PAYEE_AMOUNT = 100_000000n;
+const HELPER_REWARD = 20_000000n;
 const TOTAL = PAYEE_AMOUNT + HELPER_REWARD;
 
 const cfg = { chainId: CHAIN_ID, imputepay: IMPUTEPAY, rpcUrl: RPC };
@@ -97,7 +87,6 @@ async function main() {
   console.log('[0] token:', tokenName, '| whitelist:', whitelisted);
   if (!whitelisted) throw new Error('token 不在白名单，流程走不通');
 
-  // 意图：nonce 用时间戳<<32 随机大数，避开位图已用位
   const nonce = (BigInt(Date.now()) << 32n) | BigInt(Math.floor(Math.random() * 2 ** 31));
   if (await client.readContract({ address: IMPUTEPAY, abi: impAbi, functionName: 'isNonceUsed', args: [payer.address, nonce] })) {
     throw new Error('nonce 撞已用位，重跑即可');
@@ -109,7 +98,6 @@ async function main() {
   );
   console.log('[1] 意图:', { ...serializeIntent(intent), intentHash: intentHash(intent) });
 
-  // 双签（EIP-2612 permit + EIP-712 intent），签完机器即可下线
   const deadline = intent.deadline;
   const { permitSig } = await signPermit(payer, {
     ...cfg,
@@ -121,7 +109,6 @@ async function main() {
   const intentSig = await signIntent(payer, cfg, intent);
   console.log('[2] 双签完成: permit', permitSig.slice(0, 20) + '…', '| intent', intentSig.slice(0, 20) + '…');
 
-  // 对账基线
   const [payeeBal0, payerBal0, helperNat0, contractTok0] = await Promise.all([
     balanceOf(TOKEN, payee.address),
     balanceOf(TOKEN, payer.address),
@@ -130,7 +117,6 @@ async function main() {
   ]);
   console.log('[3] 基线: payee token', payeeBal0, '| payer token', payerBal0, '| helper native', formatEther(helperNat0));
 
-  // POST 给 helper（无许可代提交入口；必带 Bearer，token 见顶部 HELPER_TOKEN）
   const ack = await submitToHelper(HELPER_URL, {
     chainId: String(CHAIN_ID),
     intent: serializeIntent(intent),
@@ -142,7 +128,6 @@ async function main() {
     throw new Error(`helper 未代提交（status=${ack.status}），中止`);
   }
 
-  // 轮询回执（automining，最多 60s）
   let receipt = null;
   for (let i = 0; i < 60 && !receipt; i++) {
     await new Promise((r) => setTimeout(r, 1000));
@@ -161,7 +146,6 @@ async function main() {
     .map((e) => e.args)[0];
   if (!ev) throw new Error('回执里没有 PaymentExecuted 事件');
 
-  // 链上对账
   const [payeeBal1, payerBal1, helperNat1, contractTok1, nonceUsed] = await Promise.all([
     balanceOf(TOKEN, payee.address),
     balanceOf(TOKEN, payer.address),

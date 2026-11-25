@@ -1,11 +1,10 @@
-// 批量分组纯函数：同币种聚合 + MAX_BATCH 切块（executeBatch 单次 swap 的前提）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groupByToken } from '../src/lib/execute.js';
 
 const item = (token, i) => ({ intent: { token, nonce: BigInt(i) }, intentSig: '0x', payer: '0x1' });
 const T1 = '0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-const t1 = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; // 小写同币
+const t1 = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const T2 = '0xBBBBBBBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 test('同币（大小写不敏感）聚合，异币分组', () => {

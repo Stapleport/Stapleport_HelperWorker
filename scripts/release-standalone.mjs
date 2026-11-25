@@ -1,9 +1,3 @@
-// 生成独立可部署的 HelperWorker 发布仓（vendored kits）。
-// 用法：node scripts/release-standalone.mjs [outDir]
-//   默认 outDir = <仓>/dist/helperworker-standalone
-// 产物 = 自足仓：无 monorepo 依赖（pay-kit / worker-kit 源码 vendor 进 src/vendor/），
-// 可直接 npm install && npm test && npx wrangler deploy，或 Deploy to Cloudflare 一键部署。
-// 首版/变更发布流程：跑本脚本 → 在产物目录 git init/push 到 github.com/Stapleport/HelperWorker_Release。
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +12,6 @@ for (const d of [PAY_KIT, WORKER_KIT]) {
   if (!existsSync(d)) throw new Error(`缺少 kit 源码：${d}（请在 monorepo 内运行本脚本）`);
 }
 
-// 重生成时保留 outDir/.git（公布仓的历史不能被发布脚本洗掉）
 if (existsSync(outDir)) {
   for (const e of readdirSync(outDir)) {
     if (e === '.git') continue;
@@ -29,11 +22,9 @@ if (existsSync(outDir)) {
 }
 mkdirSync(join(outDir, 'src/vendor'), { recursive: true });
 
-// 1) kit 源码 vendor（pay-kit 仅依赖 viem；worker-kit 零依赖——平移即可）
 cpSync(join(PAY_KIT, 'src'), join(outDir, 'src/vendor/pay-kit'), { recursive: true });
 cpSync(join(WORKER_KIT, 'src'), join(outDir, 'src/vendor/worker-kit'), { recursive: true });
 
-// 2) 拷贝本仓文件并改写 kit import → vendored 相对路径
 const rewriteImports = (srcFile, destFile) => {
   const s = readFileSync(srcFile, 'utf8');
   if (!s.includes('@stapleport/')) return s;
@@ -65,7 +56,6 @@ writeFileSync(join(outDir, '.gitignore'), 'node_modules/\n.dev.vars\n.wrangler/\
 cpSync(join(root, 'templates', '.dev.vars.example'), join(outDir, '.dev.vars.example'));
 cpSync(join(root, 'templates', 'README-standalone.md'), join(outDir, 'README.md'));
 
-// 3) standalone package.json：去 file: 依赖，去 sync-registry（registry 已随包内置）
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 delete pkg.dependencies?.['@stapleport/pay-kit'];
 delete pkg.dependencies?.['@stapleport/worker-kit'];
